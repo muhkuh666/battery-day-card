@@ -1,13 +1,10 @@
-## Battery Day Card 2.5 🔠
+## Battery Day Card 2.5.1 🛠️
 
-### New / Neu
-- **Text size** for the whole card (70–160 %, `text_size`) – scales all fonts incl. chart labels · **Textgröße** für die ganze Karte
-- **Live status in three sizes** (`live_size`: `s` / `m` / `l`) – new default **M** is noticeably bigger · **Live-Status in drei Größen**, neuer Standard M ist größer
-
-### Improved / Verbessert
-- Charts are drawn at the card's real width – no more squeezed axis labels on narrow cards · Diagramme in echter Breite, keine gestauchte Schrift mehr
-- Axis labels adapt their spacing to the text size; "▲ Charge / ▼ Discharge" moved to the right · Skalenbeschriftung passt sich an
-- Narrow cards: "down to 15 %" moves to its own line, texts wrap instead of being cut off · schmale Karten: Text bricht um statt abgeschnitten zu werden
+### Fixed / Behoben
+- **Energy meters (kWh) with dropouts**: a short drop to 0 (or a jump back) of a meter such as the grid import counter was counted as one huge consumption (e.g. 6,550 kWh / 2,122 €). Dropouts and implausible jumps (> 200 kW average) are now ignored · **kWh-Zähler mit Aussetzern** wurden als riesiger Verbrauch gezählt – jetzt werden Aussetzer und unplausible Sprünge ignoriert
+- **Chart full of grid lines**: a single outlier no longer blows up the scale; the grid is limited to ~10 lines per side · **Diagramm voller Gitterlinien** behoben, Skala robust gegen Ausreißer
+- A grid **import meter** (kWh) is no longer mirrored as export · ein Netzbezugs-Zähler wird nicht mehr zusätzlich als Einspeisung gezeichnet
+- "Measurement" (power/energy) now only applies to the battery sensors; PV, grid and consumption are always detected by their unit · „Sensor-Typ“ gilt nur noch für die Batterie-Sensoren
 
 **Install:** HACS → Custom repositories → `https://github.com/muhkuh666/battery-day-card` (type **Dashboard**)
 

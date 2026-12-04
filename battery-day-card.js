@@ -4,7 +4,7 @@
  * mit Spitzen, Heatmap, Wirkungsgrad, Zyklen, Ersparnis und Prognose.
  * https://github.com/muhkuh666/battery-day-card
  */
-const CARD_VERSION = "2.5.0";
+const CARD_VERSION = "2.5.1";
 
 const HOUR_MS = 3600 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -519,7 +519,10 @@ class BatteryDayCard extends HTMLElement {
   }
 
   _isEnergy(entity) {
-    const m = this._config.unit_mode;
+    // „Sensor-Typ“ gilt nur für die Batterie-Sensoren – PV, Netz, Verbrauch werden immer an der Einheit erkannt
+    const c = this._config;
+    const isBat = this._batteries().some((b) => [b.charge_entity, b.discharge_entity, b.power_entity].includes(entity));
+    const m = isBat ? c.unit_mode : "auto";
     if (m === "energy") return true;
     if (m === "power") return false;
     return /wh$/i.test(this._unit(entity));
@@ -549,16 +552,22 @@ class BatteryDayCard extends HTMLElement {
     let peak = { v: 0, t: null };
 
     if (isEnergy) {
-      let prev = null;
+      // Zähler: nur echte Zuwächse zählen. Aussetzer (kurz 0 / Sprung zurück) und unplausible Sprünge ignorieren.
+      if (sign < 0) return this._emptySeries(nB, spanMs, start, end, bucketMs);
+      let prev = null, prevT = null;
       for (const p of pts) {
         if (!Number.isFinite(p.v)) continue;
+        if (p.v === 0 && prev !== null && prev > 1) continue; // Aussetzer auf 0
         if (prev !== null && p.t > start) {
           let d = p.v - prev;
-          if (d < 0) d = p.v; // Zähler-Reset
+          if (d < 0) d = p.v < prev * 0.05 ? p.v : 0; // echter Tages-/Zähler-Reset nur bei Rückfall nahe 0
+          const hrs = Math.max((p.t - prevT) / HOUR_MS, 1 / 60);
+          if (d * toK / hrs > 200) d = 0; // > 200 kW mittlere Leistung → Messfehler
           const b = Math.floor((p.t - start) / bucketMs);
           if (b >= 0 && b < nB) energy[b] += Math.max(0, d) * toK;
         }
         prev = p.v;
+        prevT = p.t;
       }
       energy.forEach((e, b) => {
         const kw = e / (bucketMs / HOUR_MS);
@@ -588,6 +597,11 @@ class BatteryDayCard extends HTMLElement {
     const hourly = new Array(nH).fill(0);
     energy.forEach((e, b) => (hourly[Math.min(nH - 1, Math.floor((b * bucketMs) / HOUR_MS))] += e));
     return { avg, energy, hourly, total: sum(energy), peak };
+  }
+
+  _emptySeries(nB, spanMs, start, end, bucketMs) {
+    const avg = Array.from({ length: nB }, (_, b) => (end - (start + b * bucketMs) > 0 ? 0 : null));
+    return { avg, energy: new Array(nB).fill(0), hourly: new Array(Math.max(1, Math.ceil(spanMs / HOUR_MS))).fill(0), total: 0, peak: { v: 0, t: null } };
   }
 
   /** Alle Serien eines Zeitfensters aus der History */
@@ -1255,7 +1269,11 @@ class BatteryDayCard extends HTMLElement {
   _eachStat(st, bats, period, cb) {
     const ph = period / HOUR_MS;
     const energyOf = (id, s, sign) => {
-      if (this._isEnergy(id)) return Math.max(0, s.change ?? 0);
+      if (this._isEnergy(id)) {
+        if (sign < 0) return 0;
+        const ch = Math.max(0, s.change ?? 0);
+        return ch / ph > 200 ? 0 : ch;
+      }
       return Math.max(0, (s.mean ?? 0) * sign) * ph;
     };
     for (const b of bats) {
@@ -1610,15 +1628,16 @@ class BatteryDayCard extends HTMLElement {
     if (compare) vals.push(...compare.charge, ...compare.discharge);
     if (s.pv) vals.push(...s.pv.avg);
     if (s.gridIn) vals.push(...s.gridIn.avg, ...s.gridOut.avg);
-    const dataMax = Math.max(0.3, ...vals.map((v) => v || 0)) * 1.15;
-    const maxV = c.y_max > 0 ? c.y_max : dataMax;
-    const minPx = 15 * fs; // Mindestabstand der Skalenbeschriftung
-    const steps = [0.25, 0.5, 1, 2, 4, 5, 8, 10, 20, 50];
-    let step = steps[steps.length - 1], top = maxV;
-    for (const st of steps) {
-      const tp = c.y_max > 0 ? c.y_max : Math.ceil(maxV / st) * st;
-      if (((ih / 2) * st) / tp >= minPx) { step = st; top = tp; break; }
+    // robuste Skala: einzelne Ausreißer (Messfehler) dürfen die Achse nicht sprengen
+    const nz = vals.filter((v) => v > 0.001).sort((a, b) => a - b);
+    let vmax = nz.length ? nz[nz.length - 1] : 0;
+    if (nz.length > 8) {
+      const p98 = nz[Math.floor(nz.length * 0.98) - 1];
+      if (vmax > 4 * p98) vmax = p98 * 1.3;
     }
+    const dataMax = Math.max(0.3, vmax) * 1.15;
+    const maxV = c.y_max > 0 ? c.y_max : dataMax;
+    const { step, top } = this._niceAxis(maxV, ih / 2, 15 * fs, c.y_max);
     const x = (i) => L + ((i + 0.5) / n) * iw;
     const xt = (t) => L + ((t - s.start) / s.spanMs) * iw;
     const y = (v, sign) => mid - sign * (Math.min(v, top) / top) * (ih / 2);
@@ -1728,6 +1747,20 @@ class BatteryDayCard extends HTMLElement {
       </svg>`;
   }
 
+  /** „schöne“ Skalenschritte: Mindestabstand in Pixeln, höchstens ~10 Linien je Seite */
+  _niceAxis(maxV, halfPx, minPx, fixedTop) {
+    const top0 = fixedTop > 0 ? fixedTop : Math.max(maxV, 0.1);
+    const maxTicks = Math.max(1, Math.min(10, Math.floor(halfPx / minPx)));
+    const raw = top0 / maxTicks;
+    const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    let step = mag;
+    for (const m of [1, 2, 2.5, 5, 10]) {
+      if (m * mag >= raw) { step = m * mag; break; }
+    }
+    const top = fixedTop > 0 ? fixedTop : Math.ceil(top0 / step - 1e-9) * step;
+    return { step, top };
+  }
+
   /* ---------- Wochen-/Monatsdiagramm */
 
   _svgPeriod(d, height) {
@@ -1740,11 +1773,7 @@ class BatteryDayCard extends HTMLElement {
     const now = Date.now();
     this._geo = { W, L, iw, n, kind: "period", d };
     const maxV = Math.max(0.5, ...U.map((u) => u.c), ...U.map((u) => u.d)) * 1.12;
-    let step = 200, top = Math.ceil(maxV / 200) * 200;
-    for (const st of [1, 2, 5, 10, 20, 50, 100, 200]) {
-      const tp = Math.ceil(maxV / st) * st;
-      if (((ih / 2) * st) / tp >= 15 * fs) { step = st; top = tp; break; }
-    }
+    const { step, top } = this._niceAxis(maxV, ih / 2, 15 * fs, 0);
     const y = (v, sg) => mid - sg * (v / top) * (ih / 2);
     const bw = (iw / n) * (n > 10 ? 0.7 : 0.55);
     let g = "";
