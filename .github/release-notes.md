@@ -1,10 +1,8 @@
-## Battery Day Card 2.5.1 🛠️
+## Battery Day Card 2.6.0 🔮
 
-### Fixed / Behoben
-- **Energy meters (kWh) with dropouts**: a short drop to 0 (or a jump back) of a meter such as the grid import counter was counted as one huge consumption (e.g. 6,550 kWh / 2,122 €). Dropouts and implausible jumps (> 200 kW average) are now ignored · **kWh-Zähler mit Aussetzern** wurden als riesiger Verbrauch gezählt – jetzt werden Aussetzer und unplausible Sprünge ignoriert
-- **Chart full of grid lines**: a single outlier no longer blows up the scale; the grid is limited to ~10 lines per side · **Diagramm voller Gitterlinien** behoben, Skala robust gegen Ausreißer
-- A grid **import meter** (kWh) is no longer mirrored as export · ein Netzbezugs-Zähler wird nicht mehr zusätzlich als Einspeisung gezeichnet
-- "Measurement" (power/energy) now only applies to the battery sensors; PV, grid and consumption are always detected by their unit · „Sensor-Typ“ gilt nur noch für die Batterie-Sensoren
+### New / Neu
+- **Helios Oracle forecast** – pick the sensor *Battery full at* of the [Helios Oracle](https://github.com/muhkuh666/helios-oracle) integration (`oracle_entity`) and the day chart continues today's state of charge as a **dotted forecast line** up to **"full HH:MM"** · **Helios-Oracle-Prognose** – den Sensor *Batterie voll um* der Integration Helios Oracle wählen (`oracle_entity`), dann führt das Tagesdiagramm den Ladezustand als **gepunktete Prognose** bis **„voll HH:MM“** fort
+- While charging, **"full in"** uses the Helios Oracle time (it knows the coming sun and your consumption) instead of a straight-line estimate · Beim Laden nutzt **„voll in“** die Zeit von Helios Oracle (kennt die kommende Sonne und deinen Verbrauch) statt einer linearen Hochrechnung
 
 **Install:** HACS → Custom repositories → `https://github.com/muhkuh666/battery-day-card` (type **Dashboard**)
 

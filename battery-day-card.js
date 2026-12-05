@@ -4,7 +4,7 @@
  * mit Spitzen, Heatmap, Wirkungsgrad, Zyklen, Ersparnis und Prognose.
  * https://github.com/muhkuh666/battery-day-card
  */
-const CARD_VERSION = "2.5.1";
+const CARD_VERSION = "2.6.0";
 
 const HOUR_MS = 3600 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -29,6 +29,7 @@ const DEFAULTS = {
   grid_invert: false,
   price_entity: "",
   load_entity: "",
+  oracle_entity: "", // Helios Oracle: Sensor „Batterie voll um“ → SoC-Prognose im Tagesdiagramm
   evening_start: 18,
   evening_end: 6,
   holiday_calendar: "",
@@ -115,10 +116,10 @@ const STR = {
     top_charge_days: "Stärkste Ladetage", top_discharge_days: "Stärkste Entladetage",
     no_activity: "keine Aktivität", oclock: "Uhr",
     efficiency: "Wirkungsgrad", cycles: "Zyklen", savings: "Ersparnis", per_day: "Ø pro Tag", forecast: "Prognose",
-    charging_now: "Lädt gerade", discharging_now: "Entlädt gerade", standby: "Bereitschaft", full_in: "voll in", empty_in: "leer in",
+    charging_now: "Lädt gerade", discharging_now: "Entlädt gerade", standby: "Bereitschaft", full_in: "voll in", empty_in: "leer in", by_oracle: "Prognose",
     approx: "ca. {t}", tomorrow: "morgen", battery_full: "Batterie voll", limit_reached: "Entladegrenze erreicht", until_pct: "bis {p} %", live_power: "Leistung jetzt",
     lasts_until: "reicht bis ca. {t}", full_at: "voll um ca. {t}", full: "voll", idle: "Leerlauf", more_than_day: "reicht > 24 h",
-    soc: "Ladezustand", soh: "Gesundheit", temp: "Temperatur", range_today: "heute {a} – {b}",
+    soc: "Ladezustand", soh: "Gesundheit", temp: "Temperatur", range_today: "heute {a} – {b}", soc_forecast: "SoC-Prognose", full_at: "voll {t}",
     pv: "PV", grid_in: "Netzbezug", grid_out: "Einspeisung",
     compare_yesterday: "gestern", compare_avg7: "Ø 7 Tage",
     zoom_reset: "ganzer Tag",
@@ -147,10 +148,10 @@ const STR = {
     top_charge_days: "Top charging days", top_discharge_days: "Top discharging days",
     no_activity: "no activity", oclock: "",
     efficiency: "Efficiency", cycles: "Cycles", savings: "Savings", per_day: "Ø per day", forecast: "Forecast",
-    charging_now: "Charging", discharging_now: "Discharging", standby: "Standby", full_in: "full in", empty_in: "empty in",
+    charging_now: "Charging", discharging_now: "Discharging", standby: "Standby", full_in: "full in", empty_in: "empty in", by_oracle: "forecast",
     approx: "~{t}", tomorrow: "tomorrow", battery_full: "Battery full", limit_reached: "Discharge limit reached", until_pct: "down to {p} %", live_power: "Power now",
     lasts_until: "lasts until ~{t}", full_at: "full at ~{t}", full: "full", idle: "idle", more_than_day: "lasts > 24 h",
-    soc: "State of charge", soh: "Health", temp: "Temperature", range_today: "today {a} – {b}",
+    soc: "State of charge", soh: "Health", temp: "Temperature", range_today: "today {a} – {b}", soc_forecast: "SoC forecast", full_at: "full {t}",
     pv: "PV", grid_in: "Grid import", grid_out: "Grid export",
     compare_yesterday: "yesterday", compare_avg7: "Ø 7 days",
     zoom_reset: "full day",
@@ -819,6 +820,13 @@ class BatteryDayCard extends HTMLElement {
         const need = sum(bats.map((b, i) => (Math.max(0, 100 - socs[i]) / 100) * b.capacity_kwh));
         const h = need / Math.max(rate, 0.05);
         time = { label: this._t("full_in"), dur: this._duration(h), at: h <= 24 ? this._clockAt(Date.now() + h * HOUR_MS) : "" };
+        // Helios Oracle kennt den PV-Verlauf und den Verbrauch – genauer als die lineare Hochrechnung
+        const ost = this._config.oracle_entity ? this._hass?.states?.[this._config.oracle_entity] : null;
+        const fullT = ost ? new Date(ost.state).getTime() : NaN;
+        if (Number.isFinite(fullT) && fullT > Date.now()) {
+          const hf = (fullT - Date.now()) / HOUR_MS;
+          time = { label: this._t("full_in"), dur: this._duration(hf), at: hf <= 48 ? this._clockAt(fullT) : "", note: this._t("by_oracle") };
+        }
       }
     } else if (capOk && state === "discharging") {
       const avail = sum(bats.map((b, i) => (Math.max(0, socs[i] - b.min_soc) / 100) * b.capacity_kwh));
@@ -1610,7 +1618,31 @@ class BatteryDayCard extends HTMLElement {
     if (s.gridIn) it.push(`<span><i class="ln dash" style="border-color:${c.grid_color}"></i>${this._t("grid_in")} ▼ / ${this._t("grid_out")} ▲</span>`);
     if (compare) it.push(`<span><i class="ln dash" style="border-color:var(--secondary-text-color)"></i>${esc(compare.label)}</span>`);
     if (s.soc && s.soc.length) it.push(`<span><i class="ln dash" style="border-color:${c.soc_color}"></i>SoC</span>`);
+    if (s.soc && s.soc.length && this._socForecast(s)) it.push(`<span><i class="ln dot" style="border-color:${c.soc_color}"></i>${this._t("soc_forecast")}</span>`);
     return it.length ? `<div class="legend">${it.join("")}</div>` : "";
+  }
+
+  /** Helios Oracle: SoC-Prognose von jetzt bis Tagesende (nur Tagesansicht von heute) */
+  _socForecast(s) {
+    const c = this._config;
+    const st = c.oracle_entity ? this._hass?.states?.[c.oracle_entity] : null;
+    const now = Date.now();
+    if (!st || this._view !== "day" || this._offset !== 0 || !s.soc?.length || now < s.start || now > s.start + s.spanMs) return null;
+    const end = s.start + s.spanMs;
+    const rows = (st.attributes?.soc_forecast || [])
+      .map((p) => ({ t: new Date(p.t).getTime(), v: Number(p.soc) }))
+      .filter((p) => Number.isFinite(p.t) && Number.isFinite(p.v) && p.t > now && p.t <= end);
+    const fullT = new Date(st.state).getTime();
+    const nowV = s.soc[s.soc.length - 1].v;
+    const pts = [{ t: now, v: nowV }, ...rows];
+    let full = null;
+    if (Number.isFinite(fullT) && fullT > now && fullT <= end) {
+      const last = rows.length ? rows[rows.length - 1] : { v: 100 };
+      full = { t: fullT, v: Math.max(nowV, last.v) };
+      if (!rows.some((r) => r.t === fullT)) pts.push(full);
+    }
+    pts.sort((a, b) => a.t - b.t);
+    return pts.length > 1 ? { pts: pts.map((p) => ({ t: p.t, v: Math.min(100, Math.max(0, p.v)) })), full } : null;
   }
 
   /* ---------- Tagesdiagramm */
@@ -1711,6 +1743,16 @@ class BatteryDayCard extends HTMLElement {
       p += ` H${xt(s.end)}`;
       soc = `<path d="${p}" class="soc"/>`;
       for (const v of [0, 50, 100]) soc += `<text x="${W - R + 5}" y="${sy(v) + 3}" class="ax socax">${v}%</text>`;
+      const fc = this._socForecast(s);
+      if (fc) {
+        soc += `<path d="${fc.pts.map((pt, i) => `${i ? "L" : "M"}${xt(pt.t)},${sy(pt.v)}`).join(" ")}" class="socfc"/>`;
+        if (fc.full) {
+          const fx = xt(fc.full.t), fy = sy(fc.full.v);
+          const below = fy < T + 20;
+          const right = fx < L + iw * 0.75;
+          soc += `<circle cx="${fx}" cy="${fy}" r="3.5" class="socfull"/><text x="${right ? fx + 7 : fx - 7}" y="${below ? fy + 15 : fy - 7}" class="ax socax" text-anchor="${right ? "start" : "end"}">${esc(this._t("full_at", { t: fmtTime(fc.full.t) }))}</text>`;
+        }
+      }
     }
 
     const marker = (ser, arr, sign, color) => {
@@ -2353,6 +2395,8 @@ class BatteryDayCard extends HTMLElement {
       .nowt { fill:var(--bdc-now); font-weight:600; }
       .todaybox { fill:none; stroke:var(--bdc-now); stroke-width:1; stroke-dasharray:3 3; vector-effect:non-scaling-stroke; }
       .soc { fill:none; stroke:var(--bdc-soc); stroke-width:1.5; stroke-dasharray:4 3; opacity:.9; vector-effect:non-scaling-stroke; }
+      .socfc { fill:none; stroke:var(--bdc-soc); stroke-width:2; stroke-dasharray:.1 4; stroke-linecap:round; opacity:.9; vector-effect:non-scaling-stroke; }
+      .socfull { fill:var(--bdc-soc); stroke:var(--card-background-color, #fff); stroke-width:1.5; }
       .cmp { fill:none; stroke-width:1.4; stroke-dasharray:5 4; opacity:.6; vector-effect:non-scaling-stroke; }
       .pvl { fill:none; stroke-width:1.6; opacity:.95; vector-effect:non-scaling-stroke; }
       .grl { fill:none; stroke-width:1.4; stroke-dasharray:6 3; opacity:.9; vector-effect:non-scaling-stroke; }
@@ -2372,6 +2416,7 @@ class BatteryDayCard extends HTMLElement {
       .legend { display:flex; flex-wrap:wrap; gap:12px; font-size:.7rem; color:var(--secondary-text-color); margin:2px 0 4px 38px; }
       .legend .ln { display:inline-block; width:16px; border-top:2px solid; margin-right:5px; vertical-align:middle; }
       .legend .ln.dash { border-top-style:dashed; }
+      .legend .ln.dot { border-top-style:dotted; border-top-width:3px; }
       .heat { margin:8px 0 4px; display:flex; flex-direction:column; gap:3px; }
       .hrow { display:flex; align-items:center; gap:6px; }
       .hl { width:36px; font-size:.68rem; font-weight:700; text-align:right; flex:none; }
@@ -2426,7 +2471,7 @@ const ED = {
       show_now_line: "„jetzt“-Linie", show_grid: "Gitterlinien", show_soc: "SoC-Linie", zoom_on_click: "Zoom per Klick",
       layout: "Layout", show_stats: "Kennzahlen", show_status: "Batterie-Status", show_insights: "Auswertung", show_live: "Live-Status (lädt / entlädt)", live_animation: "Animation",
       show_flow: "Energiefluss (PV / Netz / Haus / Batterie)", text_size: "Textgröße", live_size: "Größe Live-Status", show_empty_grid: "Netzbezug bei leerer Batterie", show_soh_trend: "SoH-Trend", highlight_weekends: "Wochenende & Feiertage markieren",
-      show_export: "Bild-Export-Button", load_entity: "Hausverbrauch (Leistung)", evening_start: "Abend ab", evening_end: "Abend bis", holiday_calendar: "Feiertags-Kalender",
+      show_export: "Bild-Export-Button", oracle_entity: "Helios Oracle: „Batterie voll um“", load_entity: "Hausverbrauch (Leistung)", evening_start: "Abend ab", evening_end: "Abend bis", holiday_calendar: "Feiertags-Kalender",
       show_heatmap: "Heatmap", heatmap_style: "Heatmap-Stil", show_top: "Top-Stunden/-Tage", top_count: "Anzahl Top-Einträge",
       theme: "Farbschema", charge_color: "Laden", discharge_color: "Entladen", soc_color: "SoC", now_color: "„jetzt“-Linie", pv_color: "PV", grid_color: "Netz",
       refresh_minutes: "Aktualisierung",
@@ -2445,6 +2490,7 @@ const ED = {
       show_insights: "Wirkungsgrad, Zyklen, Ersparnis.",
       show_live: "Mit Restzeit bis voll / leer – braucht SoC-Sensor und Kapazität.",
       load_entity: "Optional – ohne Sensor wird der Verbrauch aus PV + Netz + Batterie berechnet.",
+      oracle_entity: "Optional – aus der Integration Helios Oracle. Zeigt heute die Prognose des Ladezustands (gepunktet) und wann die Batterie voll wird. Braucht einen SoC-Sensor.",
       evening_start: "Zeitfenster für den Batterie-Anteil „abends“ (z. B. 18 bis 6 Uhr).",
       holiday_calendar: "z. B. Kalender der Integration „Feiertage“ (Holiday).",
       show_flow: "Braucht PV- und/oder Netz-Sensor.",
@@ -2475,7 +2521,7 @@ const ED = {
       show_now_line: "\"now\" line", show_grid: "Grid lines", show_soc: "SoC line", zoom_on_click: "Click to zoom",
       layout: "Layout", show_stats: "Key figures", show_status: "Battery status", show_insights: "Insights", show_live: "Live status (charging / discharging)", live_animation: "Animation",
       show_flow: "Energy flow (PV / grid / home / battery)", text_size: "Text size", live_size: "Live status size", show_empty_grid: "Grid import while battery empty", show_soh_trend: "SoH trend", highlight_weekends: "Highlight weekends & holidays",
-      show_export: "Image export button", load_entity: "Home consumption (power)", evening_start: "Evening from", evening_end: "Evening until", holiday_calendar: "Holiday calendar",
+      show_export: "Image export button", oracle_entity: "Helios Oracle: \"Battery full at\"", load_entity: "Home consumption (power)", evening_start: "Evening from", evening_end: "Evening until", holiday_calendar: "Holiday calendar",
       show_heatmap: "Heatmap", heatmap_style: "Heatmap style", show_top: "Top hours/days", top_count: "Number of top entries",
       theme: "Color scheme", charge_color: "Charge", discharge_color: "Discharge", soc_color: "SoC", now_color: "\"now\" line", pv_color: "PV", grid_color: "Grid",
       refresh_minutes: "Refresh interval",
@@ -2494,6 +2540,7 @@ const ED = {
       show_insights: "Efficiency, cycles, savings.",
       show_live: "Incl. time until full / empty – needs SoC sensor and capacity.",
       load_entity: "Optional – without it, consumption is derived from PV + grid + battery.",
+      oracle_entity: "Optional – from the Helios Oracle integration. Shows today's state-of-charge forecast (dotted) and when the battery will be full. Needs a SoC sensor.",
       evening_start: "Time window for the \"evening\" battery share (e.g. 18 to 6).",
       holiday_calendar: "e.g. a calendar of the Holiday integration.",
       show_flow: "Needs a PV and/or grid sensor.",
@@ -2565,6 +2612,7 @@ class BatteryDayCardEditor extends HTMLElement {
         { name: "grid_entity", selector: ent },
         { name: "grid_invert", selector: bool },
         { name: "load_entity", selector: ent },
+        { name: "oracle_entity", selector: { entity: { domain: "sensor", integration: "helios_oracle" } } },
         grid([
           { name: "evening_start", selector: { number: { min: 0, max: 23, step: 1, mode: "box", unit_of_measurement: "h" } } },
           { name: "evening_end", selector: { number: { min: 0, max: 23, step: 1, mode: "box", unit_of_measurement: "h" } } },

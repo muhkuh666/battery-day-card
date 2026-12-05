@@ -47,6 +47,16 @@ Lovelace-Karte für Home Assistant, die zeigt, **wann und wie stark deine Hausba
 ![Ansichten](https://raw.githubusercontent.com/muhkuh666/battery-day-card/main/images/views.png)
 ![Weitere](https://raw.githubusercontent.com/muhkuh666/battery-day-card/main/images/more.png)
 
+
+## 🔮 Helios-Oracle-Prognose
+Mit der Integration [Helios Oracle](https://github.com/muhkuh666/helios-oracle) führt das Tagesdiagramm den Ladezustand als gepunktete Prognose bis *voll HH:MM* fort, und „voll in“ nutzt die Prognosezeit.
+
+```yaml
+oracle_entity: sensor.helios_oracle_batterie_voll_um
+```
+
+<p align="center"><img src="images/oracle.png" width="420" alt="Ladezustand-Prognose von Helios Oracle"></p>
+
 ## Benachrichtigungs-Blueprint
 
 Push-Meldung aufs Handy, wenn die Batterie **voll** ist, die **Entladegrenze** erreicht, **zu warm** wird oder die **Gesundheit (SoH)** unter einen Grenzwert fällt – mit optionaler Ruhezeit.

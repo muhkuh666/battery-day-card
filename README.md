@@ -52,6 +52,16 @@ A Lovelace card for Home Assistant that shows **when and how strongly your home 
 ![Views](https://raw.githubusercontent.com/muhkuh666/battery-day-card/main/images/views.png)
 ![More](https://raw.githubusercontent.com/muhkuh666/battery-day-card/main/images/more.png)
 
+
+## 🔮 Helios Oracle forecast
+With the integration [Helios Oracle](https://github.com/muhkuh666/helios-oracle) the day chart continues today's state of charge as a dotted forecast up to *full HH:MM*, and "full in" uses the forecast time.
+
+```yaml
+oracle_entity: sensor.helios_oracle_battery_full_at
+```
+
+<p align="center"><img src="images/oracle.png" width="420" alt="State-of-charge forecast from Helios Oracle"></p>
+
 ## Notifications blueprint
 
 Get push notifications on your phone when the battery is **full**, reaches the **discharge limit**, gets **too hot** or its **health (SoH)** drops below a limit – with optional quiet hours.
