@@ -4,7 +4,45 @@
  * mit Spitzen, Heatmap, Wirkungsgrad, Zyklen, Ersparnis und Prognose.
  * https://github.com/muhkuh666/battery-day-card
  */
-const CARD_VERSION = "2.6.0";
+const CARD_VERSION = "2.7.0";
+
+/* Farbschemata der Kartenfamilie: auto = HA-Theme, sonst fest nur für diese Karte */
+const BDC_FAMILY = {
+  gold: ["radial-gradient(120% 70% at 50% 0%,#3a2410 0%,#1d140c 45%,#120d09 100%)", "#1d140c", "#fff4dc", "rgba(255,236,200,.62)", "rgba(255,200,120,.14)", "#2a1d12", "rgba(255,185,56,.18)", true, "--primary-color:#ffb938;--accent-color:#ff7a2f;"],
+  aurora: ["radial-gradient(120% 70% at 50% 0%,#0d3433 0%,#0a1a22 50%,#070d14 100%)", "#0a1a22", "#e6fff8", "rgba(200,255,240,.6)", "rgba(120,255,220,.13)", "#10262b", "rgba(62,230,176,.2)", true, "--primary-color:#3ee6b0;--accent-color:#3a8dff;"],
+  ember: ["radial-gradient(120% 70% at 50% 0%,#40120b 0%,#1e0b08 48%,#100706 100%)", "#1e0b08", "#ffece4", "rgba(255,220,205,.6)", "rgba(255,120,90,.14)", "#2c120d", "rgba(255,90,54,.2)", true, "--primary-color:#ff5a36;--accent-color:#c2183a;"],
+  inferno: ["radial-gradient(120% 70% at 50% 0%,#3d0a18 0%,#1a040b 48%,#100206 100%)", "#1a040b", "#ffe8ee", "rgba(255,210,222,.6)", "rgba(255,90,120,.14)", "#2a0812", "rgba(255,45,85,.2)", true, "--primary-color:#ff2d55;--accent-color:#ff9f0a;"],
+  muspel: ["radial-gradient(120% 70% at 50% 0%,#33220a 0%,#170f05 48%,#0b0702 100%)", "#170f05", "#fff4dc", "rgba(255,236,200,.6)", "rgba(255,180,60,.14)", "#261a0b", "rgba(255,122,0,.2)", true, "--primary-color:#ff7a00;--accent-color:#ffd60a;"],
+  frost: ["linear-gradient(180deg,#ffffff 0%,#eef5fb 55%,#e3edf6 100%)", "#f4f8fc", "#1b2a38", "rgba(27,42,56,.62)", "rgba(30,80,140,.12)", "#e6eef6", "rgba(47,155,255,.2)", false, "--primary-color:#2f9bff;--accent-color:#6a5cff;"],
+  glacier: ["radial-gradient(120% 70% at 50% 0%,#0c2d47 0%,#06192a 48%,#020a12 100%)", "#06192a", "#e6f6ff", "rgba(200,235,255,.6)", "rgba(80,190,255,.14)", "#0c2438", "rgba(79,195,247,.2)", true, "--primary-color:#4fc3f7;--accent-color:#b3e5fc;"],
+  midnight: ["#15171c", "#15171c", "#e8eaf0", "rgba(232,234,240,.55)", "rgba(255,255,255,.08)", "#1f2229", "rgba(255,255,255,.06)", true, "--primary-color:#f5c542;--accent-color:#e0a92a;"],
+  dark: ["#1c2026", "#1c2026", "#e6e8eb", "#9aa3ad", "rgba(255,255,255,.12)", "#262b33", "rgba(255,255,255,.06)", true, ""],
+  light: ["#ffffff", "#ffffff", "#1d2229", "#6b7480", "rgba(0,0,0,.1)", "#eef0f3", "rgba(0,0,0,.08)", false, ""],
+};
+const BDC_THEME_OPTS = [
+  ["auto", "Automatisch (HA-Theme)", "Automatic (HA theme)"],
+  ["light", "Hell", "Light"],
+  ["dark", "Dunkel", "Dark"],
+  ["gold", "Gold", "Gold"],
+  ["aurora", "Nordlicht", "Aurora"],
+  ["ember", "Glut", "Ember"],
+  ["inferno", "Inferno", "Inferno"],
+  ["muspel", "Muspelheim", "Muspelheim"],
+  ["frost", "Frost (hell)", "Frost (light)"],
+  ["glacier", "Frost (blau)", "Frost (blue)"],
+  ["midnight", "Midnight (schlicht)", "Midnight (minimal)"]
+];
+function bdcThemeOpts(de) {
+  return BDC_THEME_OPTS.map(([value, d, e]) => ({ value, label: de ? d : e }));
+}
+function bdcThemeCss(t) {
+  const p = BDC_FAMILY[t];
+  if (!p) return "";
+  const [bg, card, fg, mut, line, sec, border, dark, acc] = p;
+  return `:host{--primary-text-color:${fg};--secondary-text-color:${mut};--card-background-color:${card};--ha-card-background:${card};--divider-color:${line};--secondary-background-color:${sec};${acc}color-scheme:${dark ? "dark" : "light"}}
+      ha-card{background:${bg} !important;color:${fg};border:1px solid ${border}}`;
+}
+
 
 const HOUR_MS = 3600 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -2232,17 +2270,9 @@ class BatteryDayCard extends HTMLElement {
   /* ------------------------------------------------------------ Styles */
 
   _themeCss() {
-    const t = this._config.theme;
-    if (t === "dark")
-      return `:host { --primary-text-color:#e6e8eb; --secondary-text-color:#9aa3ad; --card-background-color:#1c2026;
-        --ha-card-background:#1c2026; --divider-color:rgba(255,255,255,.12); --secondary-background-color:#262b33; color-scheme:dark; }
-        ha-card { background:#1c2026 !important; color:#e6e8eb; }`;
-    if (t === "light")
-      return `:host { --primary-text-color:#1d2229; --secondary-text-color:#6b7480; --card-background-color:#ffffff;
-        --ha-card-background:#ffffff; --divider-color:rgba(0,0,0,.1); --secondary-background-color:#eef0f3; color-scheme:light; }
-        ha-card { background:#ffffff !important; color:#1d2229; }`;
-    return "";
+    return bdcThemeCss(this._config.theme);
   }
+
 
   _css() {
     return this._cssRaw().replace(/font-size:\s*([\d.]+)(rem|px|em)/g, (m, v, u) => (u === "em" ? m : `font-size:calc(${v}${u} * var(--bdc-fs, 1))`));
@@ -2485,7 +2515,7 @@ const ED = {
       price: "Pro kWh – hat Vorrang vor dem Preis-Sensor, wenn > 0.",
       compare: "Nutzt die Kurzzeit-Statistik von Home Assistant.",
       unit_mode: "Automatisch erkennt W/kW (Leistung) und Wh/kWh (Zähler).",
-      theme: "Dunkel/Hell gilt nur für diese Karte.",
+      theme: "Gilt nur für diese Karte – Automatisch folgt dem HA-Theme.",
       show_status: "SoC, Gesundheit (SoH) und Temperatur.",
       show_insights: "Wirkungsgrad, Zyklen, Ersparnis.",
       show_live: "Mit Restzeit bis voll / leer – braucht SoC-Sensor und Kapazität.",
@@ -2535,7 +2565,7 @@ const ED = {
       price: "Per kWh – takes precedence over the price sensor if > 0.",
       compare: "Uses Home Assistant short-term statistics.",
       unit_mode: "Auto detects W/kW (power) and Wh/kWh (energy meter).",
-      theme: "Dark/light only applies to this card.",
+      theme: "Applies to this card only – Automatic follows the HA theme.",
       show_status: "SoC, state of health (SoH) and temperature.",
       show_insights: "Efficiency, cycles, savings.",
       show_live: "Incl. time until full / empty – needs SoC sensor and capacity.",
@@ -2679,7 +2709,7 @@ class BatteryDayCardEditor extends HTMLElement {
         { name: "top_count", selector: { number: { min: 1, max: 8, step: 1, mode: "slider" } } },
       ]),
       sec("colors", "mdi:palette", [
-        { name: "theme", selector: sel([["auto", o.theme_auto], ["dark", o.dark], ["light", o.light]]) },
+        { name: "theme", selector: { select: { mode: "dropdown", options: bdcThemeOpts(L === ED.de) } } },
         grid(COLOR_KEYS.map((k) => ({ name: k, selector: { color_rgb: {} } }))),
       ]),
       sec("advanced", "mdi:cog", [{ name: "refresh_minutes", selector: { number: { min: 1, max: 60, step: 1, mode: "box", unit_of_measurement: "min" } } }]),

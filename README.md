@@ -173,7 +173,7 @@ batteries:
 | `heatmap_style` | `rows` | `rows`, `net` or `clock` |
 | `top_count` | `3` | Number of top entries (1–8) |
 | **Colors** | | Hex (`"#2fd38a"`), RGB list or CSS variable |
-| `theme` | `auto` | `auto` (HA theme), `dark`, `light` |
+| `theme` | `auto` | Colour scheme: `auto` (HA theme), `light`, `dark`, `gold`, `aurora`, `ember`, `inferno`, `muspel`, `frost` (light), `glacier` (blue frost), `midnight` – applies to this card only |
 | `charge_color` / `discharge_color` | `#2fd38a` / `#ff8a3d` | Charge / discharge |
 | `soc_color` / `now_color` / `pv_color` / `grid_color` | `#7aa7ff` / `#03a9f4` / `#f5c542` / `#b07cff` | Lines |
 | **Advanced** | | |
